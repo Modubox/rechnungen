@@ -105,7 +105,7 @@ export function baueRechnung(r) {
   y = 112;
   const intro = storno ? `Hiermit storniere ich die Rechnung ${r.bezug.nr} vom ${datum(r.bezug.datum)} vollständig.`
     : r.einleitung || 'Vielen Dank für Ihren Auftrag. Folgende Leistungen stelle ich Ihnen in Rechnung:';
-  wrap(intro, 'R', 10, R - L).forEach(s => { text(L, y, s); y += 5; });
+  wrap((r.projekt ? `Projekt: ${r.projekt}\n` : '') + intro, 'R', 10, R - L).forEach(s => { text(L, y, s); y += 5; });
   y += 7;
   kopf();
 

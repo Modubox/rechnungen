@@ -89,6 +89,7 @@ const ansichten = {
     <h2 style="margin-top:0">Kunde</h2>
     ${db.kunden.length ? `<div class="chips">${[...db.kunden].reverse().map(x => `<button data-a="kunde" data-id="${x.id}">${esc(x.name)}</button>`).join('')}</div>` : ''}
     <div class="karte" data-g="kunde">${feld('name', 'Name oder Firma', k.name, 'autocomplete="off"')}${feld('zusatz', 'Zusatz, z. B. Ansprechpartner (freiwillig)', k.zusatz, 'autocomplete="off"')}${feld('strasse', 'Straße und Hausnummer', k.strasse, 'autocomplete="off"')}${feld('ort', 'PLZ und Ort', k.ort, 'autocomplete="off"')}</div>
+    <div class="karte" data-g="kopf">${feld('projekt', 'Projekt oder Baustelle (freiwillig)', e.projekt, 'autocomplete="off" placeholder="z. B. Musterstraße 5 in Bünde"')}</div>
     <h2>Leistungen</h2>
     ${sicht.artikel.length ? `<div class="chips">${sicht.artikel.map((p, i) => `<button data-a="artikel" data-i="${i}">${esc(p.text.split('\n')[0])} · ${euro(p.preis)}</button>`).join('')}</div>` : ''}
     ${e.pos.map((p, i) => `<div class="karte" data-g="pos" data-i="${i}"><div class="poskopf"><b>Position ${i + 1}</b>${e.pos.length > 1 ? `<button class="text rot" data-a="posweg" data-i="${i}">Entfernen</button>` : ''}</div>
@@ -240,7 +241,7 @@ const leerePos = () => ({ text: '', menge: '1', einheit: 'Stück', preis: '' });
 const alsEingabe = p => ({ text: p.text, menge: menge(p.menge).replace(/\./g, ''), einheit: p.einheit ?? 'Stück', preis: (p.preis / 100).toFixed(2).replace('.', ',') });
 const entwurf = mehr => {
   const d = heute();
-  return { kunde: { name: '', zusatz: '', strasse: '', ort: '' }, pos: [leerePos()], nr: naechsteNr(d), datum: d, leistungVon: d, leistungBis: '', ziel: db.profil.ziel ?? 14, notiz: '', ...mehr };
+  return { kunde: { name: '', zusatz: '', strasse: '', ort: '' }, pos: [leerePos()], nr: naechsteNr(d), datum: d, leistungVon: d, leistungBis: '', ziel: db.profil.ziel ?? 14, projekt: '', notiz: '', ...mehr };
 };
 const entwurfFrei = () => !db.entwurf || confirm('Es gibt noch einen angefangenen Entwurf. Soll er ersetzt werden?');
 
@@ -268,7 +269,7 @@ const aktionen = {
     const kunde = Object.fromEntries(Object.entries(e.kunde).map(([k, v]) => [k, t(v)]));
     const r = {
       id: e.id || id(), art: 'rechnung', status: 'offen', geteilt: false, nr: t(e.nr), datum: e.datum, leistungVon: e.leistungVon, leistungBis: e.leistungBis,
-      ziel: Number(e.ziel), notiz: t(e.notiz), kunde, profil: { ...db.profil },
+      ziel: Number(e.ziel), projekt: t(e.projekt), notiz: t(e.notiz), kunde, profil: { ...db.profil },
       pos: e.pos.map(p => ({ text: t(p.text), menge: zahl(p.menge), einheit: p.einheit, preis: cent(p.preis) })),
     };
     const alt = db.kunden.find(k => k.name.toLowerCase() === kunde.name.toLowerCase());
@@ -292,13 +293,13 @@ const aktionen = {
   kopieren: () => {
     if (!entwurfFrei()) return;
     const r = finde(sicht.id);
-    db.entwurf = entwurf({ kunde: { ...r.kunde }, pos: r.pos.map(alsEingabe), notiz: r.notiz, ziel: r.ziel });
+    db.entwurf = entwurf({ kunde: { ...r.kunde }, pos: r.pos.map(alsEingabe), projekt: r.projekt, notiz: r.notiz, ziel: r.ziel });
     speichern(); gehe('editor');
   },
   bearbeiten: () => {
     if (!entwurfFrei()) return;
     const r = finde(sicht.id);
-    db.entwurf = entwurf({ id: r.id, nr: r.nr, nrFest: true, datum: r.datum, leistungVon: r.leistungVon, leistungBis: r.leistungBis, kunde: { ...r.kunde }, pos: r.pos.map(alsEingabe), notiz: r.notiz, ziel: r.ziel });
+    db.entwurf = entwurf({ id: r.id, nr: r.nr, nrFest: true, datum: r.datum, leistungVon: r.leistungVon, leistungBis: r.leistungBis, kunde: { ...r.kunde }, pos: r.pos.map(alsEingabe), projekt: r.projekt, notiz: r.notiz, ziel: r.ziel });
     speichern(); gehe('editor');
   },
   loeschen: () => {
