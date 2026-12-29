@@ -1,7 +1,7 @@
 import { baueRechnung, alsSvg, euro, datum, menge, zeile, summe, plusTage, ibanSchoen } from './dokument.js';
 import { alsPdf, fontBytes } from './pdf.js';
 
-const VERSION = 5;
+const VERSION = 6;
 
 /* ---------- Daten (bleiben ausschließlich auf diesem Gerät) ---------- */
 const KEY = 'jt-rechnungen';
@@ -53,6 +53,8 @@ const gehe = (name, mehr = {}) => { if (updateDa && name === 'start') return loc
 const kopf = (titel, zurueck, rechts = '') => `<header class="${zurueck ? 'unter' : ''}"><div class="reihe">${zurueck ? `<button class="zurueck" data-a="${zurueck}">‹ Zurück</button>` : ''}<h1>${esc(titel)}</h1>${rechts}</div></header>`;
 const feld = (name, label, wert, attr = '') => `<label>${label}<input name="${name}" value="${esc(wert)}" ${attr}></label>`;
 
+const MAILFELD = 'type="email" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"';
+
 const ansichten = {
   installieren: () => `${kopf('Rechnungen')}<main><div class="karte">
     <p><b>Zuerst zum Home-Bildschirm hinzufügen</b></p>
@@ -91,7 +93,7 @@ const ansichten = {
     return `${kopf(e.id ? 'Rechnung bearbeiten' : 'Neue Rechnung', 'start', '<button data-a="verwerfen">Verwerfen</button>')}<main>
     <h2 style="margin-top:0">Kunde</h2>
     ${db.kunden.length ? `<div class="chips">${[...db.kunden].reverse().map(x => `<button data-a="kunde" data-id="${x.id}">${esc(x.name)}</button>`).join('')}</div>` : ''}
-    <div class="karte" data-g="kunde">${feld('name', 'Name oder Firma', k.name, 'autocomplete="off"')}${feld('zusatz', 'Zusatz, z. B. Ansprechpartner (freiwillig)', k.zusatz, 'autocomplete="off"')}${feld('strasse', 'Straße und Hausnummer', k.strasse, 'autocomplete="off"')}${feld('ort', 'PLZ und Ort', k.ort, 'autocomplete="off"')}</div>
+    <div class="karte" data-g="kunde">${feld('name', 'Name oder Firma', k.name, 'autocomplete="off"')}${feld('zusatz', 'Zusatz, z. B. Ansprechpartner (freiwillig)', k.zusatz, 'autocomplete="off"')}${feld('strasse', 'Straße und Hausnummer', k.strasse, 'autocomplete="off"')}${feld('ort', 'PLZ und Ort', k.ort, 'autocomplete="off"')}${feld('email', 'E-Mail (freiwillig)', k.email, MAILFELD)}</div>
     <div class="karte" data-g="kopf">${feld('projekt', 'Projekt oder Baustelle (freiwillig)', e.projekt, 'autocomplete="off" placeholder="z. B. Musterstraße 5 in Bünde"')}</div>
     <h2>Leistungen</h2>
     ${sicht.artikel.length ? `<div class="chips">${sicht.artikel.map((p, i) => `<button data-a="artikel" data-i="${i}">${esc(p.text.split('\n')[0])} · ${euro(p.preis)}</button>`).join('')}</div>` : ''}
@@ -112,13 +114,25 @@ const ansichten = {
   zeigen: () => {
     const r = finde(sicht.id), offen = r.status === 'offen', st = r.art === 'storno';
     return `${kopf(r.nr, 'start')}<main><div class="status"><span>${esc(r.kunde.name)}</span>${marke(r)}</div>
-    <button class="btn voll" data-a="teilen">PDF senden oder speichern</button>
+    ${r.art === 'rechnung' && r.status === 'storniert' ? '' : '<button class="btn voll" data-a="mail">E-Mail schreiben</button>'}
+    <button class="btn" data-a="teilen">PDF senden oder speichern</button>
     ${offen && !st ? '<button class="btn" data-a="bezahlt">Als bezahlt markieren</button>' : ''}
     <div class="blatt" style="margin-top:16px">${alsSvg(baueRechnung(r))}</div>
     ${st ? '' : '<button class="btn" data-a="kopieren">Als Vorlage für neue Rechnung</button>'}
     ${r.status === 'bezahlt' ? '<button class="btn" data-a="offen">Doch noch offen</button>' : ''}
     ${!r.geteilt && !st && r.status !== 'storniert' ? '<button class="btn" data-a="bearbeiten">Bearbeiten</button><button class="btn rot" data-a="loeschen">Rechnung löschen</button>' : ''}
     ${r.geteilt && !st && r.status !== 'storniert' ? '<button class="btn rot" data-a="stornieren">Rechnung stornieren</button><p class="klein">Verschickte Rechnungen lassen sich nicht mehr ändern. Bei einem Fehler: stornieren und als Vorlage neu schreiben.</p>' : ''}</main>`;
+  },
+
+  mail: () => {
+    const r = finde(sicht.id), m = mailEntwurf(r);
+    return `${kopf('E-Mail schreiben', 'zurueckzurrechnung')}<main><div class="karte">
+    ${feld('an', 'E-Mail-Adresse vom Kunden', mailAdresse(r), MAILFELD)}${feld('betreff', 'Betreff', m.betreff, 'autocomplete="off"')}
+    <label>Text<textarea name="mailtext" rows="17">${esc(m.text)}</textarea></label></div>
+    <button class="btn voll" data-a="mailpdf">Mail mit PDF öffnen</button>
+    <p class="klein">Im Menü auf <b>Mail</b> tippen. PDF und Text sind schon drin. Die Adresse ist kopiert: bei „An“ gedrückt halten und einsetzen. Den Betreff trägst du dort selbst ein.</p>
+    <button class="btn" data-a="mailohne" style="margin-top:18px">Mail ohne PDF öffnen</button>
+    <p class="klein">Adresse, Betreff und Text sind schon drin. Das PDF musst du dort selbst anhängen.</p></main>`;
   },
 
   einstellungen: () => `${kopf('Mehr', 'start')}<main>
@@ -156,7 +170,7 @@ function zeichne() {
   app.innerHTML = ansichten[sicht.name]();
   pdf = null;
   if (sicht.name === 'editor') summen();
-  if (sicht.name === 'zeigen') pdfVorbereiten(finde(sicht.id)); // vorab, damit das Teilen-Menü direkt aufgeht
+  if (['zeigen', 'mail'].includes(sicht.name)) pdfVorbereiten(finde(sicht.id)); // vorab, damit das Teilen-Menü direkt aufgeht
 }
 function summen() {
   let g = 0;
@@ -176,15 +190,42 @@ async function pdfErzeugen(r) {
 }
 const pdfVorbereiten = r => { pdf = { id: r.id, datei: null, p: pdfErzeugen(r) }; const h = pdf; h.p.then(f => (h.datei = f), () => {}); };
 /** true = geteilt oder gespeichert, false = abgebrochen */
-async function teilen(datei) {
-  if (navigator.canShare?.({ files: [datei] })) {
-    try { await navigator.share({ files: [datei] }); return true; }
+async function teilen(datei, mehr = {}) {
+  const inhalt = { files: [datei], ...mehr };
+  if (navigator.canShare?.(inhalt)) {
+    try { await navigator.share(inhalt); return true; }
     catch (e) { if (e.name === 'AbortError') return false; if (e.name !== 'NotAllowedError') console.error(e); }
   }
   const a = document.createElement('a'), url = URL.createObjectURL(datei);
   a.href = url; a.download = datei.name; document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
   return true;
+}
+
+/* ---------- E-Mail ---------- */
+const mailOk = s => /^[^\s@,;<>?&]+@[^\s@,;<>?&]+\.[^\s@,;<>?&]+$/.test(s);
+const mailAdresse = r => r.kunde.email || db.kunden.find(k => k.name.toLowerCase() === r.kunde.name.toLowerCase())?.email || '';
+/** Betreff und Text mit den Absenderdaten als Briefkopf; alles aus der Rechnung selbst. */
+function mailEntwurf(r) {
+  const p = r.profil, st = r.art === 'storno';
+  const briefkopf = [p.firma, p.name !== p.firma && p.name, `${p.strasse}, ${p.plz} ${p.ort}`, p.telefon && `Telefon: ${p.telefon}`, p.email && `E-Mail: ${p.email}`].filter(Boolean).join('\n');
+  const projekt = r.projekt ? ` (Projekt: ${r.projekt})` : '';
+  const inhalt = st ? `im Anhang finden Sie die Stornorechnung ${r.nr} zur Rechnung ${r.bezug.nr} vom ${datum(r.bezug.datum)}${projekt}.`
+    : `vielen Dank für Ihren Auftrag. Im Anhang finden Sie die Rechnung ${r.nr} vom ${datum(r.datum)} über ${euro(summe(r))}${projekt}.\n\n`
+      + (r.status === 'bezahlt' ? 'Der Betrag ist bereits bezahlt.' : r.ziel > 0 ? `Bitte überweisen Sie den Betrag bis zum ${datum(plusTage(r.datum, r.ziel))}. Die Bankverbindung steht auf der Rechnung.` : 'Der Betrag ist sofort fällig. Die Bankverbindung steht auf der Rechnung.');
+  return {
+    betreff: `${st ? 'Stornorechnung' : 'Rechnung'} ${r.nr} – ${p.firma}`,
+    text: `${briefkopf}\n${'–'.repeat(24)}\n\nGuten Tag ${r.kunde.name},\n\n${inhalt}\n\nBei Fragen melden Sie sich gern.\n\nMit freundlichen Grüßen\n${p.name}`,
+  };
+}
+/** Liest die Mail-Ansicht aus und merkt sich die Adresse beim Kunden. null = Adresse falsch. */
+function mailLesen(r) {
+  const w = n => $(`[name=${n}]`).value.trim(), an = w('an');
+  if (an && !mailOk(an)) { const el = $('[name=an]'); el.classList.add('fehler'); el.focus(); toast('Die E-Mail-Adresse stimmt nicht. Bitte prüfen.'); return null; }
+  const k = db.kunden.find(x => x.name.toLowerCase() === r.kunde.name.toLowerCase());
+  r.kunde.email = an; if (k) k.email = an;
+  speichern();
+  return { an, betreff: w('betreff'), text: w('mailtext') };
 }
 
 /* ---------- Einrichten und Sicherung ---------- */
@@ -252,6 +293,7 @@ function pruefen() {
     if (!(zahl(p.menge) > 0)) fehlt(P('menge'), `Position ${i + 1}: Menge prüfen.`);
     if (!(cent(p.preis) > 0)) fehlt(P('preis'), `Position ${i + 1}: Preis prüfen.`);
   });
+  if (e.kunde.email?.trim() && !mailOk(e.kunde.email.trim())) fehlt(K('email'), 'Die E-Mail-Adresse stimmt nicht. Bitte prüfen.');
   if (!e.nr.trim()) fehlt(H('nr'), 'Die Rechnungsnummer fehlt.');
   else if (db.rechnungen.some(r => r.nr === e.nr.trim() && r.id !== e.id)) fehlt(H('nr'), `Die Nummer ${e.nr.trim()} gibt es schon.`);
   if (!e.datum) fehlt(H('datum'), 'Das Rechnungsdatum fehlt.');
@@ -265,7 +307,7 @@ const leerePos = () => ({ text: '', menge: '1', einheit: 'Stück', preis: '' });
 const alsEingabe = p => ({ text: p.text, menge: menge(p.menge).replace(/\./g, ''), einheit: p.einheit ?? 'Stück', preis: (p.preis / 100).toFixed(2).replace('.', ',') });
 const entwurf = mehr => {
   const d = heute();
-  return { kunde: { name: '', zusatz: '', strasse: '', ort: '' }, pos: [leerePos()], nr: naechsteNr(d), datum: d, leistungVon: d, leistungBis: '', ziel: db.profil.ziel ?? 14, projekt: '', notiz: '', ...mehr };
+  return { kunde: { name: '', zusatz: '', strasse: '', ort: '', email: '' }, pos: [leerePos()], nr: naechsteNr(d), datum: d, leistungVon: d, leistungBis: '', ziel: db.profil.ziel ?? 14, projekt: '', notiz: '', ...mehr };
 };
 const entwurfFrei = () => !db.entwurf || confirm('Es gibt noch einen angefangenen Entwurf. Soll er ersetzt werden?');
 
@@ -280,7 +322,7 @@ const aktionen = {
   zeigen: d => gehe('zeigen', { id: d.id }),
   neu: () => { db.entwurf ||= entwurf(); speichern(); gehe('editor'); },
   verwerfen: () => { if (confirm('Eingaben wirklich verwerfen?')) { db.entwurf = null; speichern(); gehe('start'); } },
-  kunde: d => { const { id: _, ...k } = db.kunden.find(x => x.id === d.id); db.entwurf.kunde = { name: '', zusatz: '', strasse: '', ort: '', ...k }; speichern(); neuzeichnen(); },
+  kunde: d => { const { id: _, ...k } = db.kunden.find(x => x.id === d.id); db.entwurf.kunde = { name: '', zusatz: '', strasse: '', ort: '', email: '', ...k }; speichern(); neuzeichnen(); },
   artikel: d => {
     const p = alsEingabe({ ...sicht.artikel[d.i], menge: 1 }), pos = db.entwurf.pos, l = pos.at(-1);
     if (!l.text.trim() && !l.preis) pos[pos.length - 1] = p; else pos.push(p);
@@ -298,7 +340,7 @@ const aktionen = {
       pos: e.pos.map(p => ({ text: t(p.text), menge: zahl(p.menge), einheit: p.einheit, preis: cent(p.preis) })),
     };
     const alt = db.kunden.find(k => k.name.toLowerCase() === kunde.name.toLowerCase());
-    db.kunden = [...db.kunden.filter(k => k !== alt), { ...kunde, id: alt?.id || id() }];
+    db.kunden = [...db.kunden.filter(k => k !== alt), { ...kunde, email: kunde.email || alt?.email || '', id: alt?.id || id() }];
     const i = db.rechnungen.findIndex(x => x.id === r.id);
     i < 0 ? db.rechnungen.push(r) : (db.rechnungen[i] = r);
     db.entwurf = null;
@@ -312,6 +354,24 @@ const aktionen = {
       if (await teilen(datei) && !r.geteilt) { r.geteilt = true; speichern(); if (sicht.id === r.id) neuzeichnen(); }
     } catch (e) { console.error(e); toast('Das PDF konnte nicht erstellt werden.'); }
     b.disabled = false;
+  },
+  mail: () => gehe('mail', { id: sicht.id }),
+  zurueckzurrechnung: () => gehe('zeigen', { id: sicht.id }),
+  mailpdf: async (_, b) => {
+    const r = finde(sicht.id), m = mailLesen(r);
+    if (!m) return;
+    b.disabled = true;
+    try {
+      if (m.an) navigator.clipboard?.writeText(m.an).catch(() => {});
+      const datei = pdf.datei || await pdf.p;
+      // iOS übernimmt nur Datei und Text; Betreff und Empfänger kann eine Web-App dort nicht setzen.
+      if (await teilen(datei, { text: m.text }) && !r.geteilt) { r.geteilt = true; speichern(); }
+    } catch (e) { console.error(e); toast('Das PDF konnte nicht erstellt werden.'); }
+    b.disabled = false;
+  },
+  mailohne: () => {
+    const m = mailLesen(finde(sicht.id));
+    if (m) location.href = `mailto:${encodeURIComponent(m.an).replace('%40', '@')}?subject=${encodeURIComponent(m.betreff)}&body=${encodeURIComponent(m.text.replace(/\n/g, '\r\n'))}`;
   },
   bezahlt: () => { finde(sicht.id).status = 'bezahlt'; speichern(); neuzeichnen(); },
   offen: () => { finde(sicht.id).status = 'offen'; speichern(); neuzeichnen(); },
