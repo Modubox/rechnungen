@@ -1,7 +1,7 @@
 import { baueRechnung, alsSvg, euro, datum, menge, zeile, summe, plusTage, ibanSchoen } from './dokument.js';
 import { alsPdf, fontBytes } from './pdf.js';
 
-const VERSION = 4;
+const VERSION = 5;
 
 /* ---------- Daten (bleiben ausschließlich auf diesem Gerät) ---------- */
 const KEY = 'jt-rechnungen';
@@ -125,8 +125,14 @@ const ansichten = {
     <button class="btn voll" data-a="sichern">Sicherung erstellen</button>
     <button class="btn" data-a="laden">Sicherung laden</button>
     <p class="klein">Die Sicherung enthält alle Kunden und Rechnungen. Am besten in „Dateien“ auf iCloud Drive ablegen. ${db.rechnungen.length} ${db.rechnungen.length === 1 ? 'Rechnung' : 'Rechnungen'}, davon ${Math.min(db.backup, db.rechnungen.length)} gesichert.</p>
+    <h2>Rechnung einfügen</h2><button class="btn" data-a="einfuegen">Code aus Nachricht einfügen</button>
     <h2>Kunden</h2>${db.kunden.length ? `<ul class="liste">${db.kunden.map(k => `<li><button data-a="kundeweg" data-id="${k.id}"><span class="l"><b>${esc(k.name)}</b><small>${esc(k.strasse)}, ${esc(k.ort)}</small></span><span style="color:var(--red)">Entfernen</span></button></li>`).join('')}</ul>` : '<p class="leer">Noch keine Kunden gespeichert.</p>'}
     <h2>Eigene Angaben</h2><button class="btn" data-a="daten">Name, Adresse und Bank ändern</button><p class="klein">App-Version ${VERSION}. Updates kommen beim Öffnen automatisch, wenn Internet da ist.</p></main>`,
+
+  einfuegen: () => `${kopf('Rechnung einfügen', 'einstellungen')}<main><div class="karte">
+    <label>Code<textarea name="code" rows="4" placeholder="Code aus der Nachricht hier einfügen" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea></label>
+    <p class="klein">Die Rechnung kommt zu deinen anderen dazu. Es wird nichts überschrieben.</p></div>
+    <button class="btn voll" data-a="code">Rechnung hinzufügen</button></main>`,
 
   daten: () => {
     const p = db.profil || { ziel: 14 };
@@ -192,14 +198,29 @@ function einlesen(text) {
     }
     neu = JSON.parse(text);
     const gut = r => r.id && r.nr && r.datum && r.kunde && r.profil && Array.isArray(r.pos);
-    if (!neu.profil?.name || !neu.profil.iban || !(neu.rechnungen || []).every(gut)) throw 0;
+    if (!(neu.rechnungen || []).every(gut)) throw 0;
+    if (neu.typ === 'rechnung' ? !neu.rechnungen?.length : !neu.profil?.name || !neu.profil.iban) throw 0;
   } catch { return toast('Das passt nicht. Bitte den ganzen Code oder die richtige Datei verwenden.'); }
+  if (neu.typ === 'rechnung') return hinzufuegen(neu);
+  if (sicht.name === 'einfuegen') return toast('Das ist kein Rechnungscode. Sicherungen bitte unter „Mehr“ laden.');
   if (db.rechnungen.length && !confirm(`Deine jetzigen ${db.rechnungen.length} Rechnungen werden durch die Sicherung mit ${(neu.rechnungen || []).length} Rechnungen ersetzt. Fortfahren?`)) return;
   db = { ...LEER, ...neu };
   db.kunden = db.kunden.map(k => ({ id: id(), ...k }));
   db.backup = db.rechnungen.length;
   defekt = false;
   speichern(); gehe('start'); toast('Alles eingerichtet.');
+}
+/** Einzelne Rechnungen ergänzen, ohne vorhandene Daten zu ersetzen. */
+function hinzufuegen(neu) {
+  if (!db.profil) return toast('Bitte zuerst den Einrichtungscode einfügen, danach diesen Code.');
+  const doppelt = neu.rechnungen.find(r => db.rechnungen.some(x => x.id === r.id || x.nr === r.nr));
+  if (doppelt) return toast(`Rechnung ${doppelt.nr} ist schon in der App.`);
+  db.rechnungen.push(...neu.rechnungen);
+  for (const r of neu.rechnungen) if (!db.kunden.some(k => k.name.toLowerCase() === r.kunde.name.toLowerCase())) db.kunden.push({ zusatz: '', ...r.kunde, id: id() });
+  // Ein offener Entwurf darf nicht dieselbe Nummer behalten.
+  const e = db.entwurf;
+  if (e && !e.id && !e.nrFest) e.nr = naechsteNr(e.datum);
+  if (speichern()) { gehe('zeigen', { id: neu.rechnungen[0].id }); toast('Rechnung hinzugefügt.'); }
 }
 $('#datei').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (f) einlesen(await f.text()); });
 
@@ -254,6 +275,7 @@ const aktionen = {
   laden: () => $('#datei').click(),
   start: () => gehe('start'),
   einstellungen: () => gehe('einstellungen'),
+  einfuegen: () => gehe('einfuegen'),
   daten: () => gehe('daten'),
   zeigen: d => gehe('zeigen', { id: d.id }),
   neu: () => { db.entwurf ||= entwurf(); speichern(); gehe('editor'); },
