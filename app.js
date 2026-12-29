@@ -1,6 +1,8 @@
 import { baueRechnung, alsSvg, euro, datum, menge, zeile, summe, plusTage, ibanSchoen } from './dokument.js';
 import { alsPdf, fontBytes } from './pdf.js';
 
+const VERSION = 4;
+
 /* ---------- Daten (bleiben ausschließlich auf diesem Gerät) ---------- */
 const KEY = 'jt-rechnungen';
 const LEER = { v: 1, profil: null, kunden: [], artikel: [], rechnungen: [], nummern: {}, backup: 0, entwurf: null };
@@ -46,7 +48,8 @@ const marke = r => { const [c, t] = status(r); return `<span class="marke ${c}">
 
 /* ---------- Ansichten ---------- */
 let sicht = { name: 'start' };
-const gehe = (name, mehr = {}) => { sicht = { name, ...mehr }; zeichne(); scrollTo(0, 0); };
+let updateDa = false;
+const gehe = (name, mehr = {}) => { if (updateDa && name === 'start') return location.reload(); sicht = { name, ...mehr }; zeichne(); scrollTo(0, 0); };
 const kopf = (titel, zurueck, rechts = '') => `<header class="${zurueck ? 'unter' : ''}"><div class="reihe">${zurueck ? `<button class="zurueck" data-a="${zurueck}">‹ Zurück</button>` : ''}<h1>${esc(titel)}</h1>${rechts}</div></header>`;
 const feld = (name, label, wert, attr = '') => `<label>${label}<input name="${name}" value="${esc(wert)}" ${attr}></label>`;
 
@@ -123,7 +126,7 @@ const ansichten = {
     <button class="btn" data-a="laden">Sicherung laden</button>
     <p class="klein">Die Sicherung enthält alle Kunden und Rechnungen. Am besten in „Dateien“ auf iCloud Drive ablegen. ${db.rechnungen.length} ${db.rechnungen.length === 1 ? 'Rechnung' : 'Rechnungen'}, davon ${Math.min(db.backup, db.rechnungen.length)} gesichert.</p>
     <h2>Kunden</h2>${db.kunden.length ? `<ul class="liste">${db.kunden.map(k => `<li><button data-a="kundeweg" data-id="${k.id}"><span class="l"><b>${esc(k.name)}</b><small>${esc(k.strasse)}, ${esc(k.ort)}</small></span><span style="color:var(--red)">Entfernen</span></button></li>`).join('')}</ul>` : '<p class="leer">Noch keine Kunden gespeichert.</p>'}
-    <h2>Eigene Angaben</h2><button class="btn" data-a="daten">Name, Adresse und Bank ändern</button></main>`,
+    <h2>Eigene Angaben</h2><button class="btn" data-a="daten">Name, Adresse und Bank ändern</button><p class="klein">App-Version ${VERSION}. Updates kommen beim Öffnen automatisch, wenn Internet da ist.</p></main>`,
 
   daten: () => {
     const p = db.profil || { ziel: 14 };
@@ -341,4 +344,14 @@ document.fonts.add(new FontFace('JT', fontBytes('M').buffer, { weight: '500 700'
 document.fonts.forEach(f => f.load());
 zeichne();
 navigator.storage?.persist?.().catch(() => {});
-if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(console.error);
+if ('serviceWorker' in navigator) {
+  // Neue Version sofort übernehmen, aber nie mitten beim Schreiben einer Rechnung.
+  let hatteVersion = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hatteVersion) { hatteVersion = true; return; }
+    if (sicht.name === 'start') location.reload(); else updateDa = true;
+  });
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch(console.error);
+}

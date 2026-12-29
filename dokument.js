@@ -41,10 +41,13 @@ export const plusTage = (iso, n) => {
 };
 export const ibanSchoen = s => s.replace(/\s/g, '').toUpperCase().replace(/(.{4})(?=.)/g, '$1 ');
 
+// „RE“ direkt vor der Nummer: sonst hält die iPhone-Kamera 2026-12-003 für eine Telefonnummer.
+const zweck = r => `RE${r.nr}`;
+
 export function giroCode(r) {
   const p = r.profil;
   return ['BCD', '002', '1', 'SCT', p.bic.replace(/\s/g, ''), p.name.slice(0, 70), p.iban.replace(/\s/g, ''),
-    'EUR' + (summe(r) / 100).toFixed(2), '', '', ('Rechnung ' + r.nr).slice(0, 140)].join('\n');
+    'EUR' + (summe(r) / 100).toFixed(2), '', '', zweck(r).slice(0, 140)].join('\n');
 }
 
 export function baueRechnung(r) {
@@ -137,12 +140,13 @@ export function baueRechnung(r) {
     const top = y;
     text(L, y + 2, r.ziel > 0 ? `Bitte überweisen Sie den Betrag bis zum ${datum(plusTage(r.datum, r.ziel))} ohne Abzug.` : 'Der Betrag ist sofort ohne Abzug fällig.', { f: 'M' });
     y += 10;
-    [['Empfänger', p.name], ['IBAN', ibanSchoen(p.iban)], ['BIC', p.bic], ['Bank', p.bank], ['Verwendungszweck', `Rechnung ${r.nr}`]]
+    [['Empfänger', p.name], ['IBAN', ibanSchoen(p.iban)], ['BIC', p.bic], ['Bank', p.bank], ['Verwendungszweck', zweck(r)]]
       .filter(z => z[1]).forEach(([a, b]) => { text(L, y, a, { s: 9, c: SOFT }); text(56, y, b, { s: 9.5 }); y += 5.4; });
     if (qr) {
       const m = qrMatrix(giroCode(r)), s = 30 / m.length;
       m.forEach((row, j) => { for (let i = 0; i < row.length; i++) if (row[i]) { let e = i; while (row[e + 1]) e++; ops.push({ t: 'poly', c: '#000000', pts: [[160 + i * s, top + j * s], [160 + (e + 1) * s, top + j * s], [160 + (e + 1) * s, top + (j + 1) * s], [160 + i * s, top + (j + 1) * s]] }); i = e; } });
-      text(175, top + 34.5, 'Mit der Banking-App scannen', { s: 6.6, c: SOFT, a: 'c' });
+      text(175, top + 34.8, 'In der Banking-App scannen,', { s: 6.6, f: 'M', a: 'c' });
+      text(175, top + 37.8, 'nicht mit der Handykamera', { s: 6.6, c: SOFT, a: 'c' });
     }
     y = Math.max(y, top + 40) + 4;
   }
