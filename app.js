@@ -1,7 +1,7 @@
 import { baueRechnung, alsSvg, euro, datum, menge, zeile, summe, plusTage, ibanSchoen } from './dokument.js';
 import { alsPdf, fontBytes } from './pdf.js';
 
-const VERSION = 6;
+const VERSION = 7;
 
 /* ---------- Daten (bleiben ausschließlich auf diesem Gerät) ---------- */
 const KEY = 'jt-rechnungen';
@@ -205,17 +205,17 @@ async function teilen(datei, mehr = {}) {
 /* ---------- E-Mail ---------- */
 const mailOk = s => /^[^\s@,;<>?&]+@[^\s@,;<>?&]+\.[^\s@,;<>?&]+$/.test(s);
 const mailAdresse = r => r.kunde.email || db.kunden.find(k => k.name.toLowerCase() === r.kunde.name.toLowerCase())?.email || '';
-/** Betreff und Text mit den Absenderdaten als Briefkopf; alles aus der Rechnung selbst. */
+/** Betreff und Text mit den Absenderdaten als Signatur; alles aus der Rechnung selbst. */
 function mailEntwurf(r) {
   const p = r.profil, st = r.art === 'storno';
-  const briefkopf = [p.firma, p.name !== p.firma && p.name, `${p.strasse}, ${p.plz} ${p.ort}`, p.telefon && `Telefon: ${p.telefon}`, p.email && `E-Mail: ${p.email}`].filter(Boolean).join('\n');
+  const signatur = [p.name, p.firma !== p.name && p.firma, `${p.strasse}, ${p.plz} ${p.ort}`, p.telefon && `Telefon: ${p.telefon}`, p.email && `E-Mail: ${p.email}`].filter(Boolean).join('\n');
   const projekt = r.projekt ? ` (Projekt: ${r.projekt})` : '';
   const inhalt = st ? `im Anhang finden Sie die Stornorechnung ${r.nr} zur Rechnung ${r.bezug.nr} vom ${datum(r.bezug.datum)}${projekt}.`
     : `vielen Dank für Ihren Auftrag. Im Anhang finden Sie die Rechnung ${r.nr} vom ${datum(r.datum)} über ${euro(summe(r))}${projekt}.\n\n`
       + (r.status === 'bezahlt' ? 'Der Betrag ist bereits bezahlt.' : r.ziel > 0 ? `Bitte überweisen Sie den Betrag bis zum ${datum(plusTage(r.datum, r.ziel))}. Die Bankverbindung steht auf der Rechnung.` : 'Der Betrag ist sofort fällig. Die Bankverbindung steht auf der Rechnung.');
   return {
     betreff: `${st ? 'Stornorechnung' : 'Rechnung'} ${r.nr} – ${p.firma}`,
-    text: `${briefkopf}\n${'–'.repeat(24)}\n\nGuten Tag ${r.kunde.name},\n\n${inhalt}\n\nBei Fragen melden Sie sich gern.\n\nMit freundlichen Grüßen\n${p.name}`,
+    text: `Guten Tag ${r.kunde.name},\n\n${inhalt}\n\nBei Fragen melden Sie sich gern.\n\nMit freundlichen Grüßen\n\n${signatur}`,
   };
 }
 /** Liest die Mail-Ansicht aus und merkt sich die Adresse beim Kunden. null = Adresse falsch. */
